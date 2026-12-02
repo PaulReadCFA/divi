@@ -7,7 +7,7 @@ import { renderResults } from './modules/results.js';
 import { renderChart, destroyChart } from './modules/chart.js';
 import { renderTable } from './modules/table.js';
 import { renderEquations } from './modules/equations.js';
-import { $, listen, debounce, clampNumericInputLength, NUMERIC_INPUT_MAX_CHARS } from './modules/utils.js';
+import { $, listen, debounce, clampNumericInputLength, NUMERIC_INPUT_MAX_CHARS, formatCurrencySpeech } from './modules/utils.js';
 import {
   validateAll,
   validateField,
@@ -22,12 +22,14 @@ import {
   updateToggleButtonStates,
   announceView,
   VIEW_ANNOUNCEMENTS,
+  announceResult,
+  clearResultAnnouncement,
 } from './view-toggle.js';
 
 /* ---------- INITIALIZATION ---------- */
 function init() {
   // Check narrow screen FIRST before setting up anything else
-  const initialNarrowCheck = window.innerWidth <= 600;
+  const initialNarrowCheck = window.innerWidth < 768;
   if (initialNarrowCheck) {
     document.body.classList.add('force-table');
     setState({ view: 'table' });
@@ -139,22 +141,26 @@ function setupInputs() {
 
 /* ---------- CALCULATIONS ---------- */
 
-// Announce results to SR users after a 1s pause — prevents
-// repeated announcements when the user is cycling a spinner.
-const announceResults = debounce(() => {
-  const region = $('#calculation-announcement');
-  if (!region) return;
-  region.textContent = '';
-  // Brief timeout so the clear registers before the new text
-  setTimeout(() => {
-    region.textContent = 'Results updated.';
-  }, 50);
-}, 1000);
+// Headline only: the value per share for the selected model. When all three
+// models are shown, each is named so the figures can be told apart.
+const MODEL_SPEECH_NAMES = {
+  constant: 'Constant dividend',
+  growth: 'Constant dividend growth',
+  changing: 'Changing dividend growth',
+};
+
+function announceHeadline(calculations, modelKeys) {
+  const parts = modelKeys.map(
+    (key) => `${MODEL_SPEECH_NAMES[key]}, ${formatCurrencySpeech(calculations[key].price)}`
+  );
+  announceResult(`Value per share. ${parts.join('. ')}.`);
+}
 
 function updateCalculations() {
   const { inputs, errors } = state;
   if (hasErrors(errors)) {
     setState({ calculations: null });
+    clearResultAnnouncement();
     return;
   }
 
@@ -172,13 +178,15 @@ function updateCalculations() {
       : [state.selectedModel];
     if (!allFinite(...modelKeys.map((key) => calculations[key]?.price))) {
       setState({ calculations: null });
+      clearResultAnnouncement();
       return;
     }
     setState({ calculations });
-    announceResults();
+    announceHeadline(calculations, modelKeys);
   } catch (e) {
     console.error(e);
     setState({ calculations: null });
+    clearResultAnnouncement();
   }
 }
 
@@ -328,7 +336,7 @@ function updateButtonStates() {
 
 /* ---------- NARROW SCREEN ---------- */
 function detectNarrowScreen() {
-  const narrow = window.innerWidth <= 600;
+  const narrow = window.innerWidth < 768;
   const helper = $('#chart-helper-text');
   const chartBtn = $('#view-chart-btn');
   
